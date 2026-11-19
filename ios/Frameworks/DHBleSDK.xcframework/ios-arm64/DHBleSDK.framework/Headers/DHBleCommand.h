@@ -40,6 +40,7 @@
 #import <DHBleSDK/DHDailyBloodSugarModel.h>
 #import <DHBleSDK/DHDailyTempModel.h>
 #import <DHBleSDK/DHDailyMuslimCountModel.h>
+#import <DHBleSDK/DHActigraphySyncModel.h>
 #import <DHBleSDK/DHVibrationLevelModel.h>
 #import <DHBleSDK/DHAncsSetModel.h>
 #import <DHBleSDK/DHSportControlModel.h>
@@ -327,6 +328,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// @param dataBlock 数据回调, data为NSArray<NSDictionary>，每个元素包含 sensorType, sequence, count + 对应数据数组(ppgData/accData/ppgRedData/irData)
 + (void)ringGetHistorySensorRaw:(void(^)(int code, id data))block dataBlock:(void(^)(int code, int progress, id data))dataBlock;
 
+/// 独立同步体动记录，需isSupportActigraphy为YES。
+/// code=0时返回全部记录（无数据为空数组）；非0表示失败，records为nil。
++ (void)syncActigraphy:(void(^)(int code, NSArray<DHActigraphySyncModel *> * _Nullable records))block;
+
 #pragma mark- 工厂测试与校正
 /// 启动工厂测试
 /// @param testMode 测试模式: 0x15=心率校正
@@ -339,6 +344,19 @@ NS_ASSUME_NONNULL_BEGIN
 /// @param type （0.关闭 1.打开）
 /// @param block 回调
 + (void)controlOpen:(NSInteger)type dataType:(NSInteger)dataType block:(void(^)(int code, id data))block;
+
+/// 综合检测, 需 isSupportCompositeMeasurement; 不与单项检测同时使用。
+/// Composite measurement; requires isSupportCompositeMeasurement. Do not run with an individual measurement.
+/// @param type 1开始, 0停止 / 1 start, 0 stop. 停止时通过原检测的 finishedBlock 收尾。
+/// @param startedBlock 设备确认开始 / Start confirmed by the device.
+/// @param dataBlock 每个完整组合包只回调一次数组; 项目字段: dataType(健康检测类型)、timestamp(Unix秒)、value、extraValue(舒张压, 其它为0)。
+/// One array per complete packet: dataType, timestamp (Unix seconds), value, extraValue (diastolic pressure).
+/// @param finishedBlock 整轮结束或失败, code为SendStateCode, 未佩戴为SendState_NotWorn; 回调均在主线程, 结束后自动释放。
+/// Session completion/failure on the main thread; callbacks are released automatically.
++ (void)controlCompositeMeasurement:(NSInteger)type
+                      startedBlock:(void(^)(void))startedBlock
+                         dataBlock:(void(^)(NSArray<NSDictionary *> *results))dataBlock
+                     finishedBlock:(void(^)(int code))finishedBlock;
 
 #pragma mark- 健康数据---同步
 /// 自动同步数据
@@ -449,6 +467,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// @param block 操作结果回调 / One-shot operation result callback.
 + (void)showCustomNumber:(NSInteger)number block:(void(^)(int code, id data))block;
 
+/// 字符显示与时长设置, 需 isSupportCustomTextDisplay / Custom text display and duration.
+/// @param text 最多5个英文字母或数字, 超出截取前5个 / Up to five English letters or digits; longer text is truncated.
+/// @param durationSeconds 时长(秒), 自动限制为1..255 / Duration in seconds, clamped to 1..255.
+/// @param block 设备接受指令后返回, 不等待显示结束 / Returns when accepted, without waiting for display completion.
++ (void)showCustomText:(NSString *)text durationSeconds:(NSInteger)durationSeconds block:(void(^)(int code, id data))block;
+
 #pragma mark- PPG采样率与客户型号
 
 /// 设置PPG采样率，单位Hz。需 isSupportPpgSampleRate。
@@ -461,6 +485,20 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setCustomerModel:(NSString *)model block:(void(^)(int code, id data))block;
 /// 获取客户型号，成功时data为NSString。Get customer model; data is NSString on success.
 + (void)getCustomerModel:(void(^)(int code, id data))block;
+
+/// 设置设备外观颜色：0未设置、1黑色、2粉色、3红色、4银色、5金色。需 isSupportDeviceBodyColor。
+/// Set device body color: 0 not set, 1 black, 2 pink, 3 red, 4 silver, 5 gold.
++ (void)setDeviceBodyColor:(NSInteger)color block:(void(^)(int code, id data))block;
+/// 获取设备外观颜色；成功时 data 为 NSNumber。Get device body color as NSNumber.
++ (void)getDeviceBodyColor:(void(^)(int code, id data))block;
+/// 设置设备尺寸号，0表示未设置。需 isSupportDeviceSize。Set device size; 0 means not set.
++ (void)setDeviceSize:(NSInteger)size block:(void(^)(int code, id data))block;
+/// 获取设备尺寸，成功时data为NSNumber尺寸号。Get device size as NSNumber.
++ (void)getDeviceSize:(void(^)(int code, id data))block;
+/// 设置震动总开关。需 isSupportVibrationSwitch。Set the master vibration switch.
++ (void)setVibrationSwitch:(BOOL)enabled block:(void(^)(int code, id data))block;
+/// 获取震动总开关；成功时 data 为 NSNumber(BOOL)。Get the vibration switch as NSNumber(BOOL).
++ (void)getVibrationSwitch:(void(^)(int code, id data))block;
 
 #pragma mark- Muslim时间显示模式
 
