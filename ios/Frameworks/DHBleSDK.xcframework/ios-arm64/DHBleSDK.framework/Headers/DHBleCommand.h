@@ -52,6 +52,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, DHRecordDownloadStatus) {
+    DHRecordDownloadCompleted, DHRecordDownloadCancelled, DHRecordDownloadFailed
+};
+typedef NS_ENUM(NSInteger, DHRecordDownloadError) {
+    DHRecordCountChanged = -8101, DHRecordInvalidLocalFile = -8102, DHRecordCRCMismatch = -8103
+};
+typedef void (^DHRecordProgress)(NSDictionary *fileInfo, UInt64 receivedBytes);
+typedef void (^DHRecordFileReady)(NSDictionary *fileInfo, NSURL *localFile);
+typedef void (^DHRecordFinished)(DHRecordDownloadStatus status, int code, NSDictionary * _Nullable failedFileInfo);
+
 @interface DHBleCommand : NSObject
 
 #pragma mark - SDK信息
@@ -279,7 +289,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 查询录音状态
 /// @param block 回调, data为NSDictionary, 包含status/isRecording/startTime/duration/totalCapacity/remainingCapacity/realtime, startTime为Unix时间戳, duration单位秒, realtime为是否实时录音(旧固件未提供时为NO)
+/// 新固件的状态查询和推送另带 fileCount；旧固件无此字段。
 + (void)getRecordStatus:(void(^)(int code, id data))block;
+/// 首文件查询：fileCount，非空时另含 firstFile(fileId/fileSize/duration/timestamp) 和 fileCrc16。
++ (void)getRecordFirstFileInfo:(void(^)(int code, id _Nullable data))block;
+/// 顺序下载所有录音。directory 为本地目录 URL，不存在时创建；同一时间只允许一轮。
+/// progress 在每个文件开始及进度变化时返回首文件查询的同格式信息、已收字节（含续传部分）。
+/// 校验并保存 <文件ID>_<字节数>_<四位十六进制CRC16>.bin 后先回调 fileReady，再删除设备首文件。
+/// 本地 .bin 保留；删除失败不算整轮成功。finished 在主线程仅调用一次；重复启动返回 Failed / SendState_DuplicateSend。
++ (void)downloadAllRecordFiles:(NSURL *)directory progress:(DHRecordProgress)progress
+                    fileReady:(DHRecordFileReady)fileReady finished:(DHRecordFinished)finished;
+/// 取消本轮并保留 .part 和已保存文件，finished 返回 Cancelled。已发出的设备删除指令不能撤回。
++ (void)cancelRecordDownload;
 
 /// 计数识别开关(协议2.3.5), 切换不清零累计计数, 需 isSupportCountControl
 /// @param armed YES:开启(Arm) NO:关闭(Disarm)
@@ -307,9 +328,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)transferRecordFile:(UInt32)fileId block:(void(^)(int code, id data))block progressBlock:(void(^)(int code, CGFloat progress, id data))progressBlock;
 
 /// 删除指定录音文件
-/// @param fileId 文件ID
+/// @param fileId 文件ID（1～0xFFFFFFFF）；越界不发送。
 /// @param block 回调, code=0成功
-+ (void)deleteRecordFile:(UInt32)fileId block:(void(^)(int code, id data))block;
++ (void)deleteRecordFile:(UInt64)fileId block:(void(^)(int code, id data))block NS_SWIFT_NAME(deleteRecordFile(validating:block:));
+/// 保留原 Swift deleteRecordFile(_:block:) 的 UInt32 入参。
++ (void)deleteRecordFileWithUInt32:(UInt32)fileId block:(void(^)(int code, id data))block NS_SWIFT_NAME(deleteRecordFile(_:block:));
 
 /// 格式化录音区(删除全部录音)
 /// @param block 回调, code=0成功
@@ -319,13 +342,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 控制传感器原始数据输出
 /// @param outputType 1: 开启Sensor输出 2: 关闭Sensor输出
-/// @param sensorType 1: ACC  2: PPG
+/// @param sensorType 传感器位图：1=ACC，2=PPG绿光，4=PPG红光，8=IR；16=RRI，RRI需isSupportSensorRawRRI支持且只能单独采集
 + (void)ringControlSensorRaw:(UInt8)outputType type:(UInt8)sensorType
                        block:(void(^)(int code, id data))block;
 
 /// 获取传感器历史原始数据
-/// @param block 同步完成回调, code==0 表示同步完成
-/// @param dataBlock 数据回调, data为NSArray<NSDictionary>，每个元素包含 sensorType, sequence, count + 对应数据数组(ppgData/accData/ppgRedData/irData)
+/// 支持isSupportSensorRawPPGTimestamp时，绿光/红光/IR每组包含timestamp（Unix秒）；旧格式PPG和ACC无此字段。
+/// @param block 同步完成回调；code==0 表示成功。上次同步尚未完成时，重复请求仅通过此回调返回 SendState_DuplicateSend。
+/// @param dataBlock 数据回调, data为NSArray<NSDictionary>，每个元素包含 sensorType, sequence, count + 对应数据数组(ppgData/accData/ppgRedData/irData)。RRI的sensorType=5，另含timestamp(Unix秒)、rriDataList(NSNumber无符号毫秒值，每组1～64项)
 + (void)ringGetHistorySensorRaw:(void(^)(int code, id data))block dataBlock:(void(^)(int code, int progress, id data))dataBlock;
 
 /// 独立同步体动记录，需isSupportActigraphy为YES。
@@ -499,6 +523,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setVibrationSwitch:(BOOL)enabled block:(void(^)(int code, id data))block;
 /// 获取震动总开关；成功时 data 为 NSNumber(BOOL)。Get the vibration switch as NSNumber(BOOL).
 + (void)getVibrationSwitch:(void(^)(int code, id data))block;
+/// 设置单次震动时长（100～1000 ms）。需 isSupportVibrationDuration。Set a single vibration's duration in milliseconds.
++ (void)setVibrationDuration:(NSInteger)durationMs block:(void(^)(int code, id _Nullable data))block;
+/// 获取单次震动时长。成功时 data 为 NSNumber（毫秒）。Get the duration in milliseconds as an NSNumber.
++ (void)getVibrationDuration:(void(^)(int code, id _Nullable data))block;
 
 #pragma mark- Muslim时间显示模式
 
