@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name                  = 'OSRingSDK'
-  s.version               = '1.0.9'
+  s.version               = '1.0.10'
   s.summary               = 'Smart ring native SDK binary dependencies.'
   s.description           = 'Binary SDK bundle used by the uts-ring-sdk UTS plugin.'
   s.homepage              = 'https://github.com/ChenZhenChun/ring-native-sdk'
@@ -13,6 +13,10 @@ Pod::Spec.new do |s|
   s.platform              = :ios, '15.0'
   s.requires_arc          = true
   s.vendored_frameworks   = 'ios/Frameworks/*.xcframework'
+  # The bundled Nordic OTA engine needs Swift compatibility libraries in Objective-C apps.
+  s.user_target_xcconfig = {
+    'LIBRARY_SEARCH_PATHS' => '$(inherited) "$(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME)"'
+  }
   s.frameworks            = [
     'UIKit',
     'Foundation',
