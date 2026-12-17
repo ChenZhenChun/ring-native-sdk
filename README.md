@@ -5,7 +5,7 @@
 ## 版本
 
 - Android JitPack 聚合版本：`1.0.11`
-- iOS CocoaPods 聚合版本：`1.0.10`
+- iOS CocoaPods 聚合版本：`1.0.11`
 - Android 最低版本：API 26
 - iOS 最低版本：iOS 15.0
 - iOS `DHBleSDK`：`1.1.8`
@@ -33,10 +33,12 @@ implementation "com.github.ChenZhenChun:ring-native-sdk:v1.0.11"
 
 ## iOS
 
+本次 Android 标签 `v1.0.11` 中的 Podspec 仍为 `1.0.10`。请使用 `ios-v1.0.11` 获取 CocoaPods `1.0.11`，厂商二进制未变。
+
 Podspec 名称为 `OSRingSDK`，可直接固定 GitHub Tag 引入：
 
 ```ruby
-pod 'OSRingSDK', :git => 'https://github.com/ChenZhenChun/ring-native-sdk.git', :tag => 'v1.0.10'
+pod 'OSRingSDK', :git => 'https://github.com/ChenZhenChun/ring-native-sdk.git', :tag => 'ios-v1.0.11'
 ```
 
 Pod 包含厂商提供的 `DHBleSDK.xcframework`，同时带有 iPhone 真机和 Apple Silicon/Intel 模拟器架构。
